@@ -187,6 +187,31 @@ h2{font-size:20px;margin:0;font-weight:900;letter-spacing:.04em}
 .toast{display:flex;align-items:center;gap:0;background:none;border:0;box-shadow:none;padding:0;max-width:min(92vw,420px);color:#fff}
 .toast .pf{width:70px;flex:none;margin-right:-4px;position:relative;z-index:1;filter:drop-shadow(2px 3px 0 rgba(0,0,0,.5));max-width:none}
 .toast .bub > span{font-size:13px;padding:8px 14px}
+/* ---------- photos ---------- */
+.photos{grid-column:1/-1;display:flex;gap:10px;overflow-x:auto;padding:6px 4px 8px;scrollbar-width:none;margin-top:2px}
+.photos::-webkit-scrollbar{display:none}
+.ph{position:relative;flex:none;width:76px;height:76px;padding:0;border:3px solid var(--ink);background:var(--paper2);transform:rotate(-2.5deg);box-shadow:3px 3px 0 var(--green);overflow:hidden}
+.ph:nth-child(even){transform:rotate(2deg)}
+.ph img{width:100%;height:100%;object-fit:cover;display:block}
+.ph.add{border-style:dashed;background:transparent;color:var(--ink);font-weight:900;font-size:12px;line-height:1.25;display:grid;place-items:center;box-shadow:none;cursor:pointer}
+.ph.missing::after{content:"照片丢失";position:absolute;inset:0;display:grid;place-items:center;font-size:11px;color:var(--muted)}
+.ed-photos{display:flex;flex-wrap:wrap;gap:12px;padding:4px 2px}
+.ed-photos .ph{overflow:visible}
+.ed-photos .ph img{border:0}
+.ph .x{position:absolute;top:-10px;right:-10px;width:24px;height:24px;border-radius:0;border:2px solid var(--paper);background:var(--ink);color:var(--paper);font-weight:900;font-size:13px;line-height:1;padding:0;transform:rotate(8deg)}
+.ph input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.chat-photo{display:block;width:100%;max-width:220px;aspect-ratio:4/3;object-fit:cover;border:3px solid #fff;margin-top:10px;transform:rotate(-2deg);background:#222}
+/* lightbox */
+.lb{position:fixed;inset:0;z-index:40;background:rgba(14,15,13,.95);display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:14px;
+  padding:calc(env(safe-area-inset-top,0px) + 14px) max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 18px) max(16px,env(safe-area-inset-left,0px))}
+.lb-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.lb-top b{background:var(--paper);color:var(--ink);font-size:16px;font-weight:900;padding:4px 14px;transform:skewX(-12deg) rotate(-2deg);box-shadow:4px 4px 0 var(--green);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lb-top span{font-family:var(--font-hero);font-style:italic;font-weight:900;font-size:22px;color:var(--green-glow)}
+.lb-stage{position:relative;display:grid;place-items:center;min-height:0}
+.lb-img{max-width:100%;max-height:100%;object-fit:contain;border:6px solid var(--paper);box-shadow:10px 10px 0 var(--green);transform:rotate(-1.5deg);background:#222}
+.lb-nav{position:absolute;top:50%;transform:translateY(-50%) skewX(-12deg);border:3px solid var(--paper);background:var(--ink);color:var(--paper);font-size:30px;font-weight:900;width:44px;height:56px;line-height:1;z-index:2}
+.lb-nav.prev{left:-4px}.lb-nav.next{right:-4px}
+.lb-bar{display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;color:var(--paper);font-weight:800}
 @media (max-width:520px){.grid2{grid-template-columns:1fr}.ransom span:nth-child(1){font-size:50px}.ransom span:nth-child(3){font-size:42px}.ransom span:nth-child(4){font-size:46px}}
 @media (prefers-reduced-motion:reduce){.btn{transition:none}}
 </style>
@@ -238,6 +263,7 @@ h2{font-size:20px;margin:0;font-weight:900;letter-spacing:.04em}
   </div>
   <div id="results"></div>
 </div>
+<input type="file" id="photoIn" accept="image/*" multiple hidden>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -351,7 +377,67 @@ async function loadCity(name){
 }
 const parseLL=s=>{const [lng,lat]=String(s||"").split(",").map(Number);return validLL(lat,lng)?{lat,lng}:null};
 
-/* ---------- coordinates ---------- */
+/* ---------- 照片：压缩后存在这台手机的 IndexedDB 里 ---------- */
+const PDB=(()=>{let dbp=null;
+  const open=()=>dbp||(dbp=new Promise((res,rej)=>{const r=indexedDB.open("wsk-photos",1);
+    r.onupgradeneeded=()=>{const st=r.result.createObjectStore("photos",{keyPath:"id"});st.createIndex("rid","rid")};
+    r.onsuccess=()=>res(r.result);r.onerror=()=>{dbp=null;rej(r.error)}}));
+  const p=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+  const st=async m=>(await open()).transaction("photos",m).objectStore("photos");
+  return{put:async rec=>p((await st("readwrite")).put(rec)),get:async id=>p((await st("readonly")).get(id)),del:async id=>p((await st("readwrite")).delete(id))};
+})();
+const purl=new Map();
+async function photoURL(id){if(purl.has(id))return purl.get(id);const rec=await PDB.get(id);if(!rec)return null;const u=URL.createObjectURL(rec.blob);purl.set(id,u);return u}
+function hydratePhotos(root){(root||document).querySelectorAll("img[data-pid]:not([src])").forEach(async img=>{
+  const u=await photoURL(img.dataset.pid).catch(()=>null);if(u)img.src=u;else{const t=img.closest(".ph");if(t)t.classList.add("missing");else img.remove()}})}
+async function compressImage(file){
+  const u=URL.createObjectURL(file);
+  try{const img=new Image();img.src=u;await img.decode();
+    const M=1280,sc=Math.min(1,M/Math.max(img.naturalWidth,img.naturalHeight));
+    const c=document.createElement("canvas");c.width=Math.round(img.naturalWidth*sc);c.height=Math.round(img.naturalHeight*sc);
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    return await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(new Error("压缩失败")),"image/jpeg",.82));
+  }finally{URL.revokeObjectURL(u)}
+}
+const newPid=()=>"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+async function savePhotoBlob(rid,blob){const id=newPid();await PDB.put({id,rid,blob,createdAt:Date.now()});return id}
+async function filesToBlobs(files){const out=[];let bad=0;
+  for(const f of files){if(f.type&&!f.type.startsWith("image/")){bad++;continue}try{out.push(await compressImage(f))}catch{bad++}}
+  if(bad)toast(`有 ${bad} 张图片打不开，换一张试试`);return out}
+const blobToDataURL=b=>new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(fr.error);fr.readAsDataURL(b)});
+
+/* lightbox */
+function openLightbox(r,i){state.lb={rid:r.id,i,confirm:false};drawLB()}
+function drawLB(){
+  let el=$("lb");const lb=state.lb;const r=lb&&items.find(x=>x.id===lb.rid);const ph=(r&&r.photos)||[];
+  if(!lb||!ph.length){state.lb=null;if(el)el.remove();return}
+  lb.i=(lb.i%ph.length+ph.length)%ph.length;
+  if(!el){el=document.createElement("div");el.id="lb";el.className="lb";el.setAttribute("role","dialog");el.setAttribute("aria-modal","true");document.body.appendChild(el);el.onclick=lbClick;
+    let x0=null;el.addEventListener("touchstart",e=>{x0=e.touches[0].clientX},{passive:true});
+    el.addEventListener("touchend",e=>{if(x0==null||!state.lb)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(Math.abs(dx)>50){state.lb.i+=dx<0?1:-1;state.lb.confirm=false;drawLB()}});}
+  el.innerHTML=`<div class="lb-top"><b>${esc(r.name)}</b><span>${lb.i+1} / ${ph.length}</span></div>
+    <div class="lb-stage">${ph.length>1?`<button class="lb-nav prev" type="button" data-lb="prev" aria-label="上一张">‹</button>`:""}<img class="lb-img" data-pid="${esc(ph[lb.i])}" alt="${esc(r.name)}的照片">${ph.length>1?`<button class="lb-nav next" type="button" data-lb="next" aria-label="下一张">›</button>`:""}</div>
+    <div class="lb-bar">${lb.confirm?`<span>删除这张照片？</span><button class="btn small danger" type="button" data-lb="delyes">删除</button><button class="btn small" type="button" data-lb="delno">取消</button>`
+      :`<button class="btn small" type="button" data-lb="del">删除这张</button><button class="btn primary" type="button" data-lb="close">关闭</button>`}</div>`;
+  hydratePhotos(el);
+}
+async function lbClick(e){const b=e.target.closest("[data-lb]");if(!b)return;const a=b.dataset.lb,lb=state.lb;if(!lb)return;
+  if(a==="close")state.lb=null;else if(a==="prev"){lb.i--;lb.confirm=false}else if(a==="next"){lb.i++;lb.confirm=false}
+  else if(a==="del")lb.confirm=true;else if(a==="delno")lb.confirm=false;
+  else if(a==="delyes"){const r=items.find(x=>x.id===lb.rid);const pid=r.photos[lb.i];r.photos=r.photos.filter(x=>x!==pid);
+    PDB.del(pid).catch(()=>{});if(purl.has(pid)){URL.revokeObjectURL(purl.get(pid));purl.delete(pid)}lb.confirm=false;persist();toast("照片删掉了")}
+  drawLB()}
+document.addEventListener("keydown",e=>{if(!state.lb)return;if(e.key==="Escape")state.lb=null;else if(e.key==="ArrowLeft")state.lb.i--;else if(e.key==="ArrowRight")state.lb.i++;else return;drawLB()});
+
+/* add photos from a card */
+let photoTarget=null;
+$("photoIn").onchange=async e=>{const files=[...e.target.files];e.target.value="";const r=items.find(x=>x.id===photoTarget);photoTarget=null;if(!r||!files.length)return;
+  toast("正在处理照片…");
+  try{const blobs=await filesToBlobs(files);const ids=[];for(const b of blobs)ids.push(await savePhotoBlob(r.id,b));
+    if(ids.length){r.photos=[...(r.photos||[]),...ids];persist();toast(`加了 ${ids.length} 张照片！`)}}
+  catch{toast("照片没存上，可能是手机空间不够")}};
+
+/* ---------- 坐标 / coordinates ---------- */
 const validLL=(lat,lng)=>typeof lat==="number"&&typeof lng==="number"&&lat>3&&lat<54&&lng>73&&lng<136;
 const inSH=(lat,lng)=>validLL(lat,lng)&&km(CITY.center,{lat,lng})<=CITY.radius; // "in current city"
 function wgsToGcj(lat,lng){ // GPS (WGS-84) -> 高德 (GCJ-02)
@@ -400,6 +486,7 @@ function render(){
     head=`<p class="hint">${state.district?esc(state.district):"全部区"} · ${list.length} 家</p>`;
   }
   box.innerHTML=head+(list.length?`<div class="list">${list.map(card).join("")}</div>`:`<div class="empty-state">这里还没有符合条件的收藏。</div>`);
+  hydratePhotos(box);
 }
 function navURL(r){return inSH(r.lat,r.lng)?`https://uri.amap.com/marker?position=${r.lng},${r.lat}&name=${encodeURIComponent(r.name)}&src=hsd&coordinate=gaode&callnative=1`
     :`https://uri.amap.com/search?keyword=${encodeURIComponent(r.name)}&city=${CITY.adcode}&src=hsd&callnative=1`}
@@ -414,6 +501,7 @@ function card(r){
       ${r.visited?`<span class="tag been">去过了</span>`:`<span class="tag want">想去</span>`}${r.source?`<span>· 来自${esc(r.source)}</span>`:""}</div>
     ${r.note?`<div class="note">${esc(r.note)}</div>`:""}
     ${r.address?`<div class="addr">${esc(r.address)}</div>`:""}
+    <div class="photos">${(r.photos||[]).map((pid,i)=>`<button class="ph" type="button" data-act="view" data-i="${i}" aria-label="看照片 ${i+1}"><img data-pid="${esc(pid)}" alt=""></button>`).join("")}<button class="ph add" type="button" data-act="addphoto">＋<br>${(r.photos||[]).length?"照片":"加照片"}</button></div>
     ${state.confirmDel===r.id?`<div class="confirm">确定删除「${esc(r.name)}」？<button class="btn small danger" data-act="del-yes" type="button">删除</button><button class="btn small" data-act="del-no" type="button">取消</button></div>`:
     `<div class="actions"><a class="btn small" href="${nav}" target="_blank" rel="noopener">导航</a>
       ${dp?`<a class="btn small" href="https://www.dianping.com/search/keyword/${dp[0]}/0_${encodeURIComponent(r.name)}" target="_blank" rel="noopener">点评</a>`:""}
@@ -427,6 +515,7 @@ function card(r){
 function openEditor(r){
   state.editing=r?{...r}:{};
   const e=state.editing,hasKey=!!amapKey();
+  e.orig=[...((r&&r.photos)||[])];e.keep=[...e.orig];e.pending=[];
   $("panelSlot").innerHTML=`<form class="panel" id="ed">
     <h2>${r?"编辑餐厅":"收藏一家餐厅"}</h2>
     ${r?"":hasKey?`<div class="search-box"><p>输入店名（可以加上路名或商场），从高德结果里点一下自动填好。</p>
@@ -440,12 +529,19 @@ function openEditor(r){
       <div class="field"><label for="edSource">在哪看到的</label><select id="edSource"><option value="">—</option>${SOURCES.map(s=>`<option${s===e.source?" selected":""}>${s}</option>`).join("")}</select></div>
       <div class="field"><label for="edNear">附近地点（没有 Key 时用来定位）</label><select id="edNear"><option value="">—</option>${PLACES().map(l=>`<option>${l[0]}</option>`).join("")}</select></div>
       <div class="field full"><label for="edNote">备注 / 招牌菜</label><input id="edNote" value="${esc(e.note)}"></div>
+      <div class="field full"><label>照片</label><div class="ed-photos" id="edPhotos"></div></div>
       <label class="tog field full"><input type="checkbox" id="edVisited" ${e.visited?"checked":""}> 已经去过了</label>
     </div>
     <div class="foot"><span class="msg" id="edMsg">${inSH(e.lat,e.lng)?"已有位置":""}</span>
       <button class="btn" type="button" id="edCancel">取消</button><button class="btn primary" type="submit" id="edSave">保存</button></div>
   </form><datalist id="cuisineList">${CUISINES.map(c=>`<option value="${c}">`).join("")}</datalist>`;
   $("edCancel").onclick=closePanel;
+  drawEdPhotos();
+  $("edPhotos").onclick=ev=>{const x=ev.target.closest("[data-rm]");if(!x)return;const [k,v]=x.dataset.rm.split(":");
+    if(k==="keep")e.keep=e.keep.filter(id=>id!==v);else{const pp=e.pending.splice(+v,1)[0];if(pp)URL.revokeObjectURL(pp.url)}drawEdPhotos()};
+  $("edPhotos").onchange=async ev=>{if(ev.target.id!=="edPhotoIn")return;const files=[...ev.target.files];ev.target.value="";if(!files.length)return;
+    $("edMsg").textContent="正在处理照片…";const blobs=await filesToBlobs(files);
+    if(state.editing!==e)return;blobs.forEach(b=>e.pending.push({blob:b,url:URL.createObjectURL(b)}));$("edMsg").textContent="";drawEdPhotos()};
   $("edAddr").addEventListener("input",()=>{delete state.editing.lat;delete state.editing.lng;$("edMsg").textContent=""});
   $("ed").onsubmit=saveEditor;
   if(!r&&hasKey){
@@ -462,7 +558,12 @@ function openEditor(r){
   }else $("edName").focus();
   window.scrollTo({top:0,behavior:"smooth"});
 }
-function closePanel(){state.editing=null;$("panelSlot").innerHTML=""}
+function drawEdPhotos(){const e=state.editing,box=$("edPhotos");if(!e||!box)return;
+  box.innerHTML=e.keep.map(id=>`<div class="ph"><img data-pid="${esc(id)}" alt=""><button class="x" type="button" data-rm="keep:${esc(id)}" aria-label="移除这张">✕</button></div>`).join("")
+   +e.pending.map((p,i)=>`<div class="ph"><img src="${p.url}" alt=""><button class="x" type="button" data-rm="new:${i}" aria-label="移除这张">✕</button></div>`).join("")
+   +`<label class="ph add">＋<br>加照片<input type="file" id="edPhotoIn" accept="image/*" multiple></label>`;
+  hydratePhotos(box)}
+function closePanel(){if(state.editing&&state.editing.pending)state.editing.pending.forEach(p=>URL.revokeObjectURL(p.url));state.editing=null;$("panelSlot").innerHTML=""}
 async function saveEditor(ev){
   ev.preventDefault();
   const e=state.editing,msg=$("edMsg"),btn=$("edSave");
@@ -474,7 +575,11 @@ async function saveEditor(ev){
   const near=$("edNear").value;
   if(!inSH(lat,lng)&&near){const l=placeMap().get(near);lat=l.lat;lng=l.lng;if(!o.district)o.district=l.district}
   o.lat=inSH(lat,lng)?lat:null;o.lng=inSH(lat,lng)?lng:null;
-  if(e.id){Object.assign(items.find(i=>i.id===e.id),o)}else{items.push({id:"r"+Date.now().toString(36),createdAt:Date.now(),city:CITY.name,...o})}
+  const rid=e.id||"r"+Date.now().toString(36);
+  try{for(const id of e.orig.filter(id=>!e.keep.includes(id))){await PDB.del(id);if(purl.has(id)){URL.revokeObjectURL(purl.get(id));purl.delete(id)}}
+    const newIds=[];for(const pp of e.pending)newIds.push(await savePhotoBlob(rid,pp.blob));o.photos=[...e.keep,...newIds];}
+  catch{o.photos=e.keep;toast("有照片没存上，可能是手机空间不够")}
+  if(e.id){Object.assign(items.find(i=>i.id===e.id),o)}else{items.push({id:rid,createdAt:Date.now(),city:CITY.name,...o})}
   const wasEmpty=!chat.log.length||chat.log[0].html.includes("还没有收藏");persist();closePanel();if(wasEmpty)chatGreet();toast(o.lat?"收好啦！":"收好啦！不过缺少位置，不会出现在附近排序里");
 }
 
@@ -493,7 +598,7 @@ function openSettings(){
     <p class="small-note" id="cityMsg" style="margin:0"></p>
     <hr>
     <h2>备份</h2>
-    <p class="small-note" style="margin:0">收藏只存在这台手机上。删掉主屏幕图标或清除 Safari 数据会把它们一起删掉，建议隔一段时间导出一次，存到备忘录或微信「文件传输助手」。现在共 ${items.length} 家（所有城市）。</p>
+    <p class="small-note" style="margin:0">收藏和照片只存在这台手机上。删掉主屏幕图标或清除 Safari 数据会把它们一起删掉，建议隔一段时间导出一次，存到「文件」App 或微信「文件传输助手」。<b>备份文件包含照片</b>，照片多的话文件会比较大；「复制备份文字」不含照片。现在共 ${items.length} 家（所有城市）。</p>
     <div class="row"><button class="btn small" type="button" id="expShare">导出备份文件</button><button class="btn small" type="button" id="expCopy">复制备份文字</button></div>
     <div class="field"><label for="impText">恢复：粘贴备份文字，或选择备份文件</label><textarea id="impText" placeholder='[{"name":"…"}]'></textarea></div>
     <div class="row"><input type="file" id="impFile" accept=".json,application/json,text/plain" style="flex:1;min-width:0;font-size:13px"><button class="btn small primary" type="button" id="impBtn">导入</button></div>
@@ -517,10 +622,14 @@ function openSettings(){
     try{const c=await loadCity(n);if(c&&c.districts.length)applyCity(c);else m.textContent="没找到这个城市，检查一下名字。"}
     catch(e){m.textContent=e.code==="nokey"?"切换到其他城市需要先填好高德 Key。":e.message}};
   if($("cityBack"))$("cityBack").onclick=()=>applyCity(SHANGHAI);
-  const backup=()=>JSON.stringify(items.map(({_d,...r})=>r));
+  const backup=()=>JSON.stringify(items.map(({_d,photos,...r})=>r));
+  const backupFull=async()=>{const photos=[];
+    for(const r of items)for(const id of r.photos||[]){const rec=await PDB.get(id).catch(()=>null);if(rec)photos.push({id,rid:r.id,data:await blobToDataURL(rec.blob)})}
+    return JSON.stringify({app:"wsk",v:2,items:items.map(({_d,...r})=>r),photos})};
   const fname=()=>`王の食庫备份-${new Date().toISOString().slice(0,10)}.json`;
   $("expShare").onclick=async()=>{
-    const file=new File([backup()],fname(),{type:"application/json"});
+    toast("正在打包备份…");
+    const file=new File([await backupFull()],fname(),{type:"application/json"});
     try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:"王の食庫备份"});return}}catch(e){if(e&&e.name==="AbortError")return}
     const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();a.remove();
   };
@@ -529,12 +638,17 @@ function openSettings(){
     const m=$("impMsg");let text=$("impText").value.trim();
     const f=$("impFile").files[0];if(!text&&f)text=await f.text();
     if(!text){m.textContent="请先粘贴备份文字或选择文件。";return}
-    let arr;try{arr=JSON.parse(text);if(!Array.isArray(arr))throw 0}catch{m.textContent="内容不是有效的备份。";return}
+    let data;try{data=JSON.parse(text)}catch{data=null}
+    const arr=Array.isArray(data)?data:(data&&Array.isArray(data.items)?data.items:null);
+    if(!arr){m.textContent="内容不是有效的备份。";return}
+    const photoRecs=data&&Array.isArray(data.photos)?data.photos:[];m.textContent="正在导入…";let np=0;
     const have=new Set(items.map(i=>i.id));let n=0;
     for(const r of arr){if(!r||typeof r.name!=="string")continue;const id=r.id&&!have.has(r.id)?String(r.id):"r"+Date.now().toString(36)+n;if(r.id&&have.has(r.id))continue;
-      items.push({id,name:r.name,cuisine:String(r.cuisine||"其他"),city:String(r.city||"上海"),district:String(r.district||""),address:String(r.address||""),source:String(r.source||""),note:String(r.note||""),visited:!!r.visited,
+      const pids=[];for(const pr of photoRecs){if(pr.rid!==r.id||typeof pr.data!=="string"||!pr.data.startsWith("data:image/"))continue;
+        try{const blob=await (await fetch(pr.data)).blob();pids.push(await savePhotoBlob(id,blob));np++}catch{}}
+      items.push({id,photos:pids,name:r.name,cuisine:String(r.cuisine||"其他"),city:String(r.city||"上海"),district:String(r.district||""),address:String(r.address||""),source:String(r.source||""),note:String(r.note||""),visited:!!r.visited,
         lat:validLL(r.lat,r.lng)?r.lat:null,lng:validLL(r.lat,r.lng)?r.lng:null,createdAt:Number(r.createdAt)||Date.now()});n++}
-    persist();m.textContent=`导入了 ${n} 家（已存在的会跳过）。`;
+    persist();m.textContent=`导入了 ${n} 家、${np} 张照片（已存在的店会跳过）。`;
   };
 }
 
@@ -573,6 +687,7 @@ function her(html,q){chat.log.push({who:"her",html,q});}
 function me(text){chat.log.push({who:"me",text});}
 function renderChat(){
   chat.log=chat.log.slice(-3);
+  setTimeout(()=>hydratePhotos($("chatLog")));
   $("chatLog").innerHTML=chat.log.map(m=>m.who==="her"
     ?`<div class="msg her">${pfImg()}${TAIL}<div class="bub">${m.q?'<i class="q">?</i>':""}<span>${m.html}</span></div></div>`
     :`<div class="msg me"><div class="bub"><span>${esc(m.text)}</span></div></div>`).join("");
@@ -598,7 +713,7 @@ function chatPick(){
   const r=pick(pool);chat.last=r;
   const d=state.here&&inSH(r.lat,r.lng)?distLabel(km(state.here,r)):null;
   const bits=[r.cuisine?esc(r.cuisine):"",r.district?esc(r.district):"",d?`离你 <span class="em">${d[0]}</span>，${d[1]}`:""].filter(Boolean).join(" · ");
-  her(`${pick(["就去","去吃","今天就决定是"])}<b>「${esc(r.name)}」</b>${pick(["吧！","！怎么样？","！不会错的～"])}<br>${bits}${r.note?`<br>招牌：${esc(r.note)}`:""}${r.visited?"":`<br><span class="em">还没去过哦！</span>`}${state.here?"":"<br>（告诉我你在哪，我能挑近一点的）"}`);
+  her(`${pick(["就去","去吃","今天就决定是"])}<b>「${esc(r.name)}」</b>${pick(["吧！","！怎么样？","！不会错的～"])}<br>${bits}${r.note?`<br>招牌：${esc(r.note)}`:""}${r.visited?"":`<br><span class="em">还没去过哦！</span>`}${state.here?"":"<br>（告诉我你在哪，我能挑近一点的）"}${r.photos&&r.photos.length?`<img class="chat-photo" data-pid="${esc(r.photos[0])}" alt="">`:""}`);
   renderChat();
 }
 $("chatReplies").onclick=e=>{const b=e.target.closest("[data-chat]");if(!b)return;const a=b.dataset.chat;
@@ -619,11 +734,13 @@ $("districtGrid").onclick=e=>{const b=e.target.closest("[data-d]");if(!b)return;
 $("results").onclick=e=>{
   const b=e.target.closest("[data-act]");if(!b)return;const id=b.closest(".card").dataset.id,r=items.find(i=>i.id===id);if(!r)return;
   const act=b.dataset.act;
+  if(act==="view"){openLightbox(r,+b.dataset.i);return}
+  if(act==="addphoto"){photoTarget=id;$("photoIn").click();return}
   if(act==="visit"){r.visited=!r.visited;persist()}
   else if(act==="edit")openEditor(r);
   else if(act==="del"){state.confirmDel=id;render()}
   else if(act==="del-no"){state.confirmDel=null;render()}
-  else if(act==="del-yes"){state.confirmDel=null;items=items.filter(i=>i.id!==id);persist();toast("已删除")}
+  else if(act==="del-yes"){state.confirmDel=null;(r.photos||[]).forEach(pid=>PDB.del(pid).catch(()=>{}));items=items.filter(i=>i.id!==id);persist();toast("已删除")}
 };
 render();chatGreet();makePortrait();
 if(!amapKey())setTimeout(()=>{if(!items.length)toast("先点「设置」填上高德 Key，搜索和定位会好用很多")},800);
