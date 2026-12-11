@@ -184,7 +184,7 @@ h2{font-size:20px;margin:0;font-weight:900;letter-spacing:.04em}
 .reply:active{transform:scale(.94)}
 .reply.go > span{background:var(--green)}
 /* toast as her bubble */
-.toast{display:flex;align-items:center;gap:0;background:none;border:0;box-shadow:none;padding:0;max-width:min(92vw,420px);color:#fff}
+.toast{display:flex;align-items:center;gap:0;background:none;border:0;box-shadow:none;padding:0;width:max-content;max-width:min(92vw,420px);color:#fff}
 .toast .pf{width:70px;flex:none;margin-right:-4px;position:relative;z-index:1;filter:drop-shadow(2px 3px 0 rgba(0,0,0,.5));max-width:none}
 .toast .bub > span{font-size:13px;padding:8px 14px}
 /* ---------- photos ---------- */
@@ -212,6 +212,22 @@ h2{font-size:20px;margin:0;font-weight:900;letter-spacing:.04em}
 .lb-nav{position:absolute;top:50%;transform:translateY(-50%) skewX(-12deg);border:3px solid var(--paper);background:var(--ink);color:var(--paper);font-size:30px;font-weight:900;width:44px;height:56px;line-height:1;z-index:2}
 .lb-nav.prev{left:-4px}.lb-nav.next{right:-4px}
 .lb-bar{display:flex;gap:12px;justify-content:center;align-items:center;flex-wrap:wrap;color:var(--paper);font-weight:800}
+/* ---------- rating / sort ---------- */
+.rate{grid-column:1/-1;display:flex;align-items:center;gap:1px;flex-wrap:wrap;margin-top:4px}
+.rate-label{font-size:12px;font-weight:900;background:var(--ink);color:var(--paper);padding:1px 9px;transform:skewX(-12deg);margin-right:8px}
+.star{border:0;background:none;padding:0 1px;font-size:25px;line-height:1;color:var(--paper2);-webkit-text-stroke:1.5px var(--ink);transform:rotate(-8deg);cursor:pointer;transition:transform .12s}
+.star:nth-of-type(even){transform:rotate(7deg)}
+.star.on{color:var(--green);filter:drop-shadow(1.5px 1.5px 0 var(--ink))}
+.rate.full .star.on{color:var(--yellow)}
+.star:active{transform:scale(1.35)}
+.rate-num{font-family:var(--font-hero);font-style:italic;font-weight:900;font-size:22px;margin-left:8px;color:var(--ink);line-height:1}
+.rate-num small{font-size:13px;color:var(--muted)}
+.rate-hint{font-size:12px;color:var(--muted);margin-left:8px;font-weight:700}
+.sortbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-left:4px}
+.sortbar .lbl{font-size:12px;font-weight:900;color:#c9ccc1;letter-spacing:.1em}
+.added{font-size:12px}
+.ph.slim{width:34px;font-size:22px;line-height:1}
+.ed-del{margin-right:auto}
 @media (max-width:520px){.grid2{grid-template-columns:1fr}.ransom span:nth-child(1){font-size:50px}.ransom span:nth-child(3){font-size:42px}.ransom span:nth-child(4){font-size:46px}}
 @media (prefers-reduced-motion:reduce){.btn{transition:none}}
 </style>
@@ -259,6 +275,7 @@ h2{font-size:20px;margin:0;font-weight:900;letter-spacing:.04em}
   <div id="districtGrid" class="districts" hidden></div>
   <div class="filters">
     <div class="chips" id="cuisineChips"></div>
+    <div class="sortbar" id="sortBar"></div>
     <label class="tog"><input type="checkbox" id="onlyWant"> 只看还没去过的</label>
   </div>
   <div id="results"></div>
@@ -318,7 +335,7 @@ async function makePortrait(){
   document.querySelectorAll("img.pf").forEach(i=>{if(PORTRAIT)i.src=PORTRAIT;i.classList.remove("wait")});
 }
 
-const state={view:"near",district:null,cuisine:null,onlyWant:false,here:ls.get(HERE_KEY),confirmDel:null,editing:null};
+const state={sort:ls.get(HERE_KEY)?"dist":"new",view:"near",district:null,cuisine:null,onlyWant:false,here:ls.get(HERE_KEY),confirmDel:null,editing:null};
 let items=ls.get(STORE_KEY)||[];
 function persist(){if(!ls.set(STORE_KEY,items))toast("保存失败：手机存储空间不足或处于无痕模式");render()}
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
@@ -457,7 +474,12 @@ function distLabel(d){
 /* ---------- render ---------- */
 const cityItems=()=>items.filter(r=>cityOf(r)===CITY.name);
 const filtered=()=>cityItems().filter(r=>(!state.cuisine||r.cuisine===state.cuisine)&&(!state.onlyWant||!r.visited));
+const SORTS=[["dist","离我最近","离我由近到远"],["new","最新收藏","按收藏时间，新的在前"],["old","最早收藏","按收藏时间，早的在前"],["score","评分最高","按评分从高到低"]];
+const score=r=>(r.visited&&r.rating)||0;
+const fmtDate=t=>{if(!t||t<1e12)return"";const d=new Date(t),n=new Date();return(d.getFullYear()===n.getFullYear()?"":d.getFullYear()+"年")+(d.getMonth()+1)+"月"+d.getDate()+"日"};
+function starsHTML(n,act){return Array.from({length:7},(_,i)=>`<button class="star${i<n?" on":""}" type="button" data-${act}="${i+1}" aria-label="${i+1} 颗星">★</button>`).join("")}
 function render(){
+  $("sortBar").innerHTML=`<span class="lbl">排序</span>`+SORTS.map(x=>`<button class="chip" type="button" data-sort="${x[0]}" aria-pressed="${state.sort===x[0]}">${x[1]}</button>`).join("");
   $("heroCount").textContent=cityItems().length;
   const ci=CITY_INFO[CITY.name];$("heroSub").textContent=(ci?ci[1]:CITY.name)+" FOOD ARCHIVE";
   $("tabNear").setAttribute("aria-selected",state.view==="near");
@@ -474,17 +496,21 @@ function render(){
   const box=$("results");
   if(!cityItems().length){box.innerHTML=`<div class="empty-state"><h2>${esc(CITY.name)}还没有收藏的餐厅</h2>看到不错的推荐时，点右上角「＋ 收藏」，输入店名，从高德的搜索结果里点一下就收好了。</div>`;return}
   let list=filtered(),head="";
-  if(state.view==="near"){
-    if(!state.here){box.innerHTML=`<div class="empty-state"><h2>你现在在哪？</h2>点「定位我」或输入地点，就能按距离看到收藏的餐厅。也可以切到「按区逛」。</div>`;return}
-    const noLoc=list.filter(r=>!inSH(r.lat,r.lng)).length;
-    list=list.filter(r=>inSH(r.lat,r.lng)).map(r=>({...r,_d:km(state.here,r)})).sort((a,b)=>a._d-b._d);
-    head=`<p class="hint">离「${esc(state.here.label)}」由近到远${noLoc?`；有 ${noLoc} 家缺少位置，编辑后补上地址即可`:""}</p>`;
-  }else{
-    if(state.district)list=list.filter(r=>r.district===state.district);
-    list.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
-    if(state.here)list=list.map(r=>inSH(r.lat,r.lng)?{...r,_d:km(state.here,r)}:r);
-    head=`<p class="hint">${state.district?esc(state.district):"全部区"} · ${list.length} 家</p>`;
+  if(state.view==="district"&&state.district)list=list.filter(r=>r.district===state.district);
+  if(state.here)list=list.map(r=>inSH(r.lat,r.lng)?{...r,_d:km(state.here,r)}:r);
+  let sort=state.sort,extra="";
+  if(sort==="dist"){
+    if(!state.here){
+      if(state.view==="near"){box.innerHTML=`<div class="empty-state"><h2>你现在在哪？</h2>点「定位我」或输入地点，就能按距离排序。也可以在上面选「最新收藏」直接看全部。</div>`;return}
+      sort="new";
+    }else{const noLoc=list.filter(r=>r._d==null).length;list=list.filter(r=>r._d!=null).sort((a,b)=>a._d-b._d);if(noLoc)extra=`；有 ${noLoc} 家缺少位置没排进来`}
   }
+  if(sort==="new")list.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  if(sort==="old")list.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  if(sort==="score")list.sort((a,b)=>(score(b)-score(a))||((b.createdAt||0)-(a.createdAt||0)));
+  const where=state.view==="district"?`${state.district?esc(state.district):"全部区"} · `:"";
+  const how=sort==="dist"?`离「${esc(state.here.label)}」由近到远`:SORTS.find(x=>x[0]===sort)[2];
+  head=`<p class="hint">${where}${list.length} 家 · ${how}${extra}</p>`;
   box.innerHTML=head+(list.length?`<div class="list">${list.map(card).join("")}</div>`:`<div class="empty-state">这里还没有符合条件的收藏。</div>`);
   hydratePhotos(box);
 }
@@ -498,16 +524,17 @@ function card(r){
     <div class="name">${esc(r.name)}</div>
     <div class="dist-km">${d?`${d[0]}<small>${d[1]}</small>`:""}</div>
     <div class="meta">${r.cuisine?`<span class="tag">${esc(r.cuisine)}</span>`:""}${r.district?`<span>${esc(r.district)}</span>`:""}
-      ${r.visited?`<span class="tag been">去过了</span>`:`<span class="tag want">想去</span>`}${r.source?`<span>· 来自${esc(r.source)}</span>`:""}</div>
+      ${r.visited?`<span class="tag been">去过了</span>`:`<span class="tag want">想去</span>`}${r.source?`<span>· 来自${esc(r.source)}</span>`:""}${fmtDate(r.createdAt)?`<span class="added">· ${fmtDate(r.createdAt)}收藏</span>`:""}</div>
+    ${r.visited?`<div class="rate${r.rating===7?" full":""}"><span class="rate-label">评分</span>${starsHTML(r.rating||0,"n")}${r.rating?`<b class="rate-num">${r.rating}<small>/7</small></b>`:`<span class="rate-hint">点星星打分</span>`}</div>`:""}
     ${r.note?`<div class="note">${esc(r.note)}</div>`:""}
     ${r.address?`<div class="addr">${esc(r.address)}</div>`:""}
-    <div class="photos">${(r.photos||[]).map((pid,i)=>`<button class="ph" type="button" data-act="view" data-i="${i}" aria-label="看照片 ${i+1}"><img data-pid="${esc(pid)}" alt=""></button>`).join("")}<button class="ph add" type="button" data-act="addphoto">＋<br>${(r.photos||[]).length?"照片":"加照片"}</button></div>
+    ${(r.photos||[]).length?`<div class="photos">${r.photos.map((pid,i)=>`<button class="ph" type="button" data-act="view" data-i="${i}" aria-label="看照片 ${i+1}"><img data-pid="${esc(pid)}" alt=""></button>`).join("")}<button class="ph add slim" type="button" data-act="addphoto" aria-label="再加照片">＋</button></div>`:""}
     ${state.confirmDel===r.id?`<div class="confirm">确定删除「${esc(r.name)}」？<button class="btn small danger" data-act="del-yes" type="button">删除</button><button class="btn small" data-act="del-no" type="button">取消</button></div>`:
     `<div class="actions"><a class="btn small" href="${nav}" target="_blank" rel="noopener">导航</a>
       ${dp?`<a class="btn small" href="https://www.dianping.com/search/keyword/${dp[0]}/0_${encodeURIComponent(r.name)}" target="_blank" rel="noopener">点评</a>`:""}
       <button class="btn small" data-act="visit" type="button">${r.visited?"标想去":"标去过"}</button>
       <button class="btn small" data-act="edit" type="button">编辑</button>
-      <button class="btn small" data-act="del" type="button">删除</button></div>`}
+      ${(r.photos||[]).length?"":`<button class="btn small" data-act="addphoto" type="button">＋图</button>`}</div>`}
   </article>`;
 }
 
@@ -531,11 +558,18 @@ function openEditor(r){
       <div class="field full"><label for="edNote">备注 / 招牌菜</label><input id="edNote" value="${esc(e.note)}"></div>
       <div class="field full"><label>照片</label><div class="ed-photos" id="edPhotos"></div></div>
       <label class="tog field full"><input type="checkbox" id="edVisited" ${e.visited?"checked":""}> 已经去过了</label>
+      <div class="field full" id="edRateRow" ${e.visited?"":"hidden"}><label>评分（满分 7 颗星，再点一次同一颗可清除）</label><div class="rate" id="edRate"></div></div>
     </div>
     <div class="foot"><span class="msg" id="edMsg">${inSH(e.lat,e.lng)?"已有位置":""}</span>
-      <button class="btn" type="button" id="edCancel">取消</button><button class="btn primary" type="submit" id="edSave">保存</button></div>
+      ${r?`<button class="btn small danger ed-del" type="button" id="edDel">删除这家</button>`:""}<button class="btn" type="button" id="edCancel">取消</button><button class="btn primary" type="submit" id="edSave">保存</button></div>
   </form><datalist id="cuisineList">${CUISINES.map(c=>`<option value="${c}">`).join("")}</datalist>`;
   $("edCancel").onclick=closePanel;
+  e.rating=e.rating||0;
+  const drawEdRate=()=>{$("edRate").className="rate"+(e.rating===7?" full":"");$("edRate").innerHTML=starsHTML(e.rating,"en")+(e.rating?`<b class="rate-num">${e.rating}<small>/7</small></b>`:"")};drawEdRate();
+  $("edRate").onclick=ev=>{const b=ev.target.closest("[data-en]");if(!b)return;const n=+b.dataset.en;e.rating=e.rating===n?0:n;drawEdRate()};
+  $("edVisited").onchange=ev=>{$("edRateRow").hidden=!ev.target.checked};
+  if($("edDel"))$("edDel").onclick=()=>{$("edMsg").innerHTML=`确定删除这家店和它的照片？ <button class="btn small danger" type="button" id="edDelYes">删除</button>`;
+    $("edDelYes").onclick=()=>{const r=items.find(i=>i.id===e.id);if(r)(r.photos||[]).forEach(pid=>PDB.del(pid).catch(()=>{}));items=items.filter(i=>i.id!==e.id);closePanel();persist();toast("已删除")}};
   drawEdPhotos();
   $("edPhotos").onclick=ev=>{const x=ev.target.closest("[data-rm]");if(!x)return;const [k,v]=x.dataset.rm.split(":");
     if(k==="keep")e.keep=e.keep.filter(id=>id!==v);else{const pp=e.pending.splice(+v,1)[0];if(pp)URL.revokeObjectURL(pp.url)}drawEdPhotos()};
@@ -568,7 +602,7 @@ async function saveEditor(ev){
   ev.preventDefault();
   const e=state.editing,msg=$("edMsg"),btn=$("edSave");
   const o={name:$("edName").value.trim(),cuisine:$("edCuisine").value.trim()||"其他",district:$("edDistrict").value,address:$("edAddr").value.trim(),
-    source:$("edSource").value,note:$("edNote").value.trim(),visited:$("edVisited").checked};
+    source:$("edSource").value,note:$("edNote").value.trim(),visited:$("edVisited").checked,rating:e.rating||0};
   if(!o.name){msg.textContent="请填写店名。";return}
   btn.disabled=true;let lat=e.lat,lng=e.lng;
   if(!inSH(lat,lng)&&o.address&&amapKey()){msg.textContent="正在根据地址定位…";try{const g=await geocodeAddress(o.address);if(g){lat=g.lat;lng=g.lng;if(!o.district)o.district=g.district}}catch{}}
@@ -646,14 +680,14 @@ function openSettings(){
     for(const r of arr){if(!r||typeof r.name!=="string")continue;const id=r.id&&!have.has(r.id)?String(r.id):"r"+Date.now().toString(36)+n;if(r.id&&have.has(r.id))continue;
       const pids=[];for(const pr of photoRecs){if(pr.rid!==r.id||typeof pr.data!=="string"||!pr.data.startsWith("data:image/"))continue;
         try{const blob=await (await fetch(pr.data)).blob();pids.push(await savePhotoBlob(id,blob));np++}catch{}}
-      items.push({id,photos:pids,name:r.name,cuisine:String(r.cuisine||"其他"),city:String(r.city||"上海"),district:String(r.district||""),address:String(r.address||""),source:String(r.source||""),note:String(r.note||""),visited:!!r.visited,
+      items.push({id,photos:pids,name:r.name,cuisine:String(r.cuisine||"其他"),city:String(r.city||"上海"),district:String(r.district||""),address:String(r.address||""),source:String(r.source||""),note:String(r.note||""),visited:!!r.visited,rating:Math.max(0,Math.min(7,Math.round(Number(r.rating)||0))),
         lat:validLL(r.lat,r.lng)?r.lat:null,lng:validLL(r.lat,r.lng)?r.lng:null,createdAt:Number(r.createdAt)||Date.now()});n++}
     persist();m.textContent=`导入了 ${n} 家、${np} 张照片（已存在的店会跳过）。`;
   };
 }
 
 /* ---------- where am I ---------- */
-function setHere(h){state.here=h;ls.set(HERE_KEY,h);state.view="near";render();$("hereStatus").innerHTML=`当前位置：<b>${esc(h.label)}</b>`}
+function setHere(h){state.here=h;state.sort="dist";ls.set(HERE_KEY,h);state.view="near";render();$("hereStatus").innerHTML=`当前位置：<b>${esc(h.label)}</b>`}
 $("gpsBtn").onclick=()=>{
   if(!navigator.geolocation){$("hereStatus").textContent="这个浏览器不支持定位，请输入地点。";return}
   const btn=$("gpsBtn");btn.disabled=true;$("hereStatus").textContent="正在定位…";
@@ -713,7 +747,7 @@ function chatPick(){
   const r=pick(pool);chat.last=r;
   const d=state.here&&inSH(r.lat,r.lng)?distLabel(km(state.here,r)):null;
   const bits=[r.cuisine?esc(r.cuisine):"",r.district?esc(r.district):"",d?`离你 <span class="em">${d[0]}</span>，${d[1]}`:""].filter(Boolean).join(" · ");
-  her(`${pick(["就去","去吃","今天就决定是"])}<b>「${esc(r.name)}」</b>${pick(["吧！","！怎么样？","！不会错的～"])}<br>${bits}${r.note?`<br>招牌：${esc(r.note)}`:""}${r.visited?"":`<br><span class="em">还没去过哦！</span>`}${state.here?"":"<br>（告诉我你在哪，我能挑近一点的）"}${r.photos&&r.photos.length?`<img class="chat-photo" data-pid="${esc(r.photos[0])}" alt="">`:""}`);
+  her(`${pick(["就去","去吃","今天就决定是"])}<b>「${esc(r.name)}」</b>${pick(["吧！","！怎么样？","！不会错的～"])}<br>${bits}${r.note?`<br>招牌：${esc(r.note)}`:""}${r.visited?(r.rating?`<br>你给过 <span class="em">${"★".repeat(r.rating)}</span> ${r.rating}/7`:""):`<br><span class="em">还没去过哦！</span>`}${state.here?"":"<br>（告诉我你在哪，我能挑近一点的）"}${r.photos&&r.photos.length?`<img class="chat-photo" data-pid="${esc(r.photos[0])}" alt="">`:""}`);
   renderChat();
 }
 $("chatReplies").onclick=e=>{const b=e.target.closest("[data-chat]");if(!b)return;const a=b.dataset.chat;
@@ -731,12 +765,17 @@ $("tabDist").onclick=()=>{state.view="district";render()};
 $("onlyWant").onchange=e=>{state.onlyWant=e.target.checked;render()};
 $("cuisineChips").onclick=e=>{const b=e.target.closest("[data-c]");if(!b)return;state.cuisine=b.dataset.c||null;render()};
 $("districtGrid").onclick=e=>{const b=e.target.closest("[data-d]");if(!b)return;state.district=state.district===b.dataset.d?null:b.dataset.d;render()};
+const RATE_LINES={1:"呜…不太行啊",2:"嗯…一般般",3:"还可以吧",4:"不错嘛！",5:"好吃！",6:"超好吃！要再去！",7:"满分！神店！！"};
+$("results").addEventListener("click",e=>{const b=e.target.closest("[data-n]");if(!b)return;e.stopPropagation();
+  const id=b.closest(".card").dataset.id,r=items.find(i=>i.id===id);if(!r)return;const n=+b.dataset.n;
+  r.rating=r.rating===n?0:n;persist();toast(r.rating?`${r.rating} 颗星！${RATE_LINES[r.rating]}`:"评分清掉了")},true);
+$("sortBar").onclick=e=>{const b=e.target.closest("[data-sort]");if(!b)return;state.sort=b.dataset.sort;render()};
 $("results").onclick=e=>{
   const b=e.target.closest("[data-act]");if(!b)return;const id=b.closest(".card").dataset.id,r=items.find(i=>i.id===id);if(!r)return;
   const act=b.dataset.act;
   if(act==="view"){openLightbox(r,+b.dataset.i);return}
   if(act==="addphoto"){photoTarget=id;$("photoIn").click();return}
-  if(act==="visit"){r.visited=!r.visited;persist()}
+  if(act==="visit"){r.visited=!r.visited;persist();if(r.visited)toast(r.rating?"去过啦！":"去过啦！吃得怎么样？给它打个分吧～")}
   else if(act==="edit")openEditor(r);
   else if(act==="del"){state.confirmDel=id;render()}
   else if(act==="del-no"){state.confirmDel=null;render()}

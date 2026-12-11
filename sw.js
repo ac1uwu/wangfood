@@ -1,5 +1,5 @@
 // 离线缓存：页面先走网络（拿到最新版），没网时用缓存。
-const CACHE = "wsk-v8";
+const CACHE = "wsk-v9";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon-face-192.png", "icon-face-512.png", "icon-face-180.png", "hero.jpg", "chara.jpg"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
