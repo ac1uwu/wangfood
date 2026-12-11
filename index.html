@@ -228,6 +228,13 @@ h2{font-size:20px;margin:0;font-weight:900;letter-spacing:.04em}
 .added{font-size:12px}
 .ph.slim{width:34px;font-size:22px;line-height:1}
 .ed-del{margin-right:auto}
+/* icon action buttons */
+.actions{gap:10px;align-items:center}
+.ib{display:inline-grid;place-items:center;width:42px;height:36px;border:2.5px solid var(--ink);background:var(--paper);color:var(--ink);transform:skewX(-12deg);box-shadow:3px 3px 0 var(--ink);padding:0;text-decoration:none;transition:transform .12s}
+.ib svg{width:20px;height:20px;transform:skewX(12deg)}
+.ib:active{transform:skewX(-12deg) scale(.9)}
+.ib.on{background:var(--green);box-shadow:3px 3px 0 var(--ink)}
+.ib:first-child{background:var(--ink);color:var(--green-glow);box-shadow:3px 3px 0 var(--green)}
 @media (max-width:520px){.grid2{grid-template-columns:1fr}.ransom span:nth-child(1){font-size:50px}.ransom span:nth-child(3){font-size:42px}.ransom span:nth-child(4){font-size:46px}}
 @media (prefers-reduced-motion:reduce){.btn{transition:none}}
 </style>
@@ -514,6 +521,12 @@ function render(){
   box.innerHTML=head+(list.length?`<div class="list">${list.map(card).join("")}</div>`:`<div class="empty-state">这里还没有符合条件的收藏。</div>`);
   hydratePhotos(box);
 }
+const IC=(()=>{const svg=b=>`<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter" stroke-linecap="square">${b}</svg>`;return{
+  nav:svg('<path d="M3 11 21 3l-8 18-2.2-7.8z" fill="currentColor"/>'),
+  dp:svg('<path d="M3.5 4.5h17v11h-9l-5.5 4v-4h-2.5z"/><path d="M8 9.2h8M8 12.2h5"/>'),
+  check:svg('<path d="M4 12.5l5 5L20.5 6"/>'),
+  cam:svg('<path d="M3 8h4l2-3h5l2 3h5v11.5H3z"/><circle cx="11.5" cy="13.5" r="3.4"/>'),
+  edit:svg('<path d="M4 20l1-4.5L16 4.5l3.5 3.5-11 11z"/><path d="M13.5 7l3.5 3.5"/>')}})();
 function navURL(r){return inSH(r.lat,r.lng)?`https://uri.amap.com/marker?position=${r.lng},${r.lat}&name=${encodeURIComponent(r.name)}&src=hsd&coordinate=gaode&callnative=1`
     :`https://uri.amap.com/search?keyword=${encodeURIComponent(r.name)}&city=${CITY.adcode}&src=hsd&callnative=1`}
 function card(r){
@@ -528,13 +541,14 @@ function card(r){
     ${r.visited?`<div class="rate${r.rating===7?" full":""}"><span class="rate-label">评分</span>${starsHTML(r.rating||0,"n")}${r.rating?`<b class="rate-num">${r.rating}<small>/7</small></b>`:`<span class="rate-hint">点星星打分</span>`}</div>`:""}
     ${r.note?`<div class="note">${esc(r.note)}</div>`:""}
     ${r.address?`<div class="addr">${esc(r.address)}</div>`:""}
-    ${(r.photos||[]).length?`<div class="photos">${r.photos.map((pid,i)=>`<button class="ph" type="button" data-act="view" data-i="${i}" aria-label="看照片 ${i+1}"><img data-pid="${esc(pid)}" alt=""></button>`).join("")}<button class="ph add slim" type="button" data-act="addphoto" aria-label="再加照片">＋</button></div>`:""}
+    ${(r.photos||[]).length?`<div class="photos">${r.photos.map((pid,i)=>`<button class="ph" type="button" data-act="view" data-i="${i}" aria-label="看照片 ${i+1}"><img data-pid="${esc(pid)}" alt=""></button>`).join("")}</div>`:""}
     ${state.confirmDel===r.id?`<div class="confirm">确定删除「${esc(r.name)}」？<button class="btn small danger" data-act="del-yes" type="button">删除</button><button class="btn small" data-act="del-no" type="button">取消</button></div>`:
-    `<div class="actions"><a class="btn small" href="${nav}" target="_blank" rel="noopener">导航</a>
-      ${dp?`<a class="btn small" href="https://www.dianping.com/search/keyword/${dp[0]}/0_${encodeURIComponent(r.name)}" target="_blank" rel="noopener">点评</a>`:""}
-      <button class="btn small" data-act="visit" type="button">${r.visited?"标想去":"标去过"}</button>
-      <button class="btn small" data-act="edit" type="button">编辑</button>
-      ${(r.photos||[]).length?"":`<button class="btn small" data-act="addphoto" type="button">＋图</button>`}</div>`}
+    `<div class="actions">
+      <a class="ib" href="${nav}" target="_blank" rel="noopener" aria-label="导航" title="导航">${IC.nav}</a>
+      ${dp?`<a class="ib" href="https://www.dianping.com/search/keyword/${dp[0]}/0_${encodeURIComponent(r.name)}" target="_blank" rel="noopener" aria-label="去大众点评看看" title="大众点评">${IC.dp}</a>`:""}
+      <button class="ib${r.visited?" on":""}" data-act="visit" type="button" aria-pressed="${!!r.visited}" aria-label="${r.visited?"已去过，点一下改回想去":"标记为去过"}" title="${r.visited?"已去过":"标记去过"}">${IC.check}</button>
+      <button class="ib" data-act="addphoto" type="button" aria-label="加照片" title="加照片">${IC.cam}</button>
+      <button class="ib" data-act="edit" type="button" aria-label="编辑" title="编辑">${IC.edit}</button></div>`}
   </article>`;
 }
 
